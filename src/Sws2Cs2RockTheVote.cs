@@ -194,28 +194,21 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             return;
         }
 
-        if (context.Args.Length > 0)
+        var requestedName = string.Join(' ', context.Args).Trim();
+        if (requestedName.Length > 0 && FindRequestedMap(maps, requestedName) is { } exact)
         {
-            var requestedName = string.Join(' ', context.Args).Trim();
-            var requestedMap = FindRequestedMap(maps, requestedName);
-            if (requestedMap is null)
-            {
-                Reply(player, "rtv.map_not_found", requestedName);
-                return;
-            }
-
-            ReserveMap(player, requestedMap);
+            ReserveMap(player, exact);
             return;
         }
 
-        if (_menus is not { IsAvailable: true })
+        var configuredMaps = requestedName.Length == 0 ? maps.ToArray() : MapSearch.PartialMatches(maps, requestedName);
+        if (configuredMaps.Length == 0)
         {
-            Reply(player, "rtv.menu_unavailable");
+            Reply(player, "rtv.map_not_found", requestedName);
             return;
         }
 
         // Steam details are optional. Never delay opening the menu for a network request.
-        var configuredMaps = maps.ToArray();
         var metadata = _metadataProvider?.GetCached(configuredMaps)
             ?? new Dictionary<string, WorkshopMapMetadata>(StringComparer.Ordinal);
         OpenMapMenu(player, configuredMaps, metadata);

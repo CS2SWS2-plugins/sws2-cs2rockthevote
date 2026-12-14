@@ -10,6 +10,12 @@ var maps = new[]
 };
 var checks = 0;
 
+var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc", "kz_blue" }
+    .Select(name => new MapInfo(name, name, MapKind.Local, name)).ToArray();
+Check(MapSearch.PartialMatches(catalog, "kz_a").SequenceEqual(catalog.Take(5)), "All matches across HUD pages, ignoring case");
+Check(MapSearch.PartialMatches(catalog, "zur").Single().Name == "kz_azure", "Interior name fragment");
+Check(MapSearch.PartialMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
+
 var solo = new MapBallot([1], maps);
 Check(!solo.IsComplete && solo.SelectWinner(new Random(1)) is null, "No automatic map before a choice");
 Check(solo.TryVote(1, "b") && solo.IsComplete, "One player's choice completes immediately");

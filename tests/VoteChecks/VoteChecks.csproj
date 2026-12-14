@@ -10,5 +10,6 @@
   <ItemGroup>
     <ProjectReference Include="$(Sws2Cs2MapManagerContractsProject)" />
     <Compile Include="../../src/Services/MapBallot.cs" Link="MapBallot.cs" />
+    <Compile Include="../../src/Services/MapSearch.cs" Link="MapSearch.cs" />
   </ItemGroup>
 </Project>
