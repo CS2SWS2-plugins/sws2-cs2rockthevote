@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Show `!yd` name-prefix results on the left with five maps per page. Hold E and click to reserve. Exact names and IDs still reserve directly.
+
 ### Unreserved map voting
 
 - Use menus' dedicated `MapVote` card for unreserved RTV ballots: five maps per page, packaged thumbnails, CKZ NUB and VNL NUB tier pills, live vote totals and percentages, and a `m:ss` countdown. `!yd` reservations keep the MapPicker layout.

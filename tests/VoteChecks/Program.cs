@@ -10,11 +10,23 @@ var maps = new[]
 };
 var checks = 0;
 
-var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc", "kz_blue" }
-    .Select(name => new MapInfo(name, name, MapKind.Local, name)).ToArray();
-Check(MapSearch.PartialMatches(catalog, "kz_a").SequenceEqual(catalog.Take(5)), "All matches across HUD pages, ignoring case");
-Check(MapSearch.PartialMatches(catalog, "zur").Single().Name == "kz_azure", "Interior name fragment");
-Check(MapSearch.PartialMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
+var beach = new MapInfo("workshop:3771237485", "kz_asteroid_beach", MapKind.Workshop, "3771237485");
+var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc" }
+    .Select(name => new MapInfo(name, name, MapKind.Local, name))
+    .Append(beach)
+    .Append(new MapInfo("kz_a_id", "kz_blue", MapKind.Local, "kz_blue"))
+    .Append(new MapInfo("other", "old_kz_azure", MapKind.Local, "old_kz_azure"))
+    .ToArray();
+Check(MapSearch.NamePrefixMatches(catalog, "kz_a").SequenceEqual(catalog.Take(6)),
+    "Prefix results keep catalog order across pages and exclude interior and ID-only matches");
+Check(MapSearch.ExactMatch(catalog, "KZ_AST") is null && MapSearch.NamePrefixMatches(catalog, "KZ_AST").Single() == beach,
+    "Even a unique case-insensitive prefix requires selection");
+Check(MapSearch.NamePrefixMatches(catalog, "zur").Length == 0, "Interior name fragments do not match");
+Check(MapSearch.NamePrefixMatches(catalog, "37712").Length == 0, "Partial Workshop values do not match");
+Check(MapSearch.NamePrefixMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
+Check(MapSearch.ExactMatch(catalog, "KZ_ASTEROID_BEACH") == beach
+    && MapSearch.ExactMatch(catalog, beach.Id) == beach && MapSearch.ExactMatch(catalog, beach.Value) == beach,
+    "Full names, stable IDs and Workshop values still reserve directly");
 
 var solo = new MapBallot([1], maps);
 Check(!solo.IsComplete && solo.SelectWinner(new Random(1)) is null, "No automatic map before a choice");

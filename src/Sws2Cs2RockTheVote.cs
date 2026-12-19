@@ -197,30 +197,36 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         }
 
         var requestedName = string.Join(' ', context.Args).Trim();
-        if (requestedName.Length > 0 && FindRequestedMap(maps, requestedName) is { } exact)
+        if (requestedName.Length > 0 && MapSearch.ExactMatch(maps, requestedName) is { } exact)
         {
             ReserveMap(player, exact);
             return;
         }
 
-        var configuredMaps = requestedName.Length == 0 ? maps.ToArray() : MapSearch.PartialMatches(maps, requestedName);
-        if (configuredMaps.Length == 0)
+        if (requestedName.Length > 0)
         {
-            Reply(player, "rtv.map_not_found", requestedName);
+            var matches = MapSearch.NamePrefixMatches(maps, requestedName);
+            if (matches.Length == 0)
+            {
+                Reply(player, "rtv.map_not_found", requestedName);
+                return;
+            }
+            OpenMapMenu(player, matches, prefix: requestedName);
             return;
         }
 
-        // Steam details are optional. Never delay opening the menu for a network request.
-        var metadata = _metadataProvider?.GetCached(configuredMaps)
+        // The full picker also displays optional cached Workshop metadata.
+        var metadata = _metadataProvider?.GetCached(maps)
             ?? new Dictionary<string, WorkshopMapMetadata>(StringComparer.Ordinal);
-        OpenMapMenu(player, configuredMaps, metadata);
-        _ = WarmWorkshopMetadataAsync(configuredMaps);
+        OpenMapMenu(player, maps, metadata);
+        _ = WarmWorkshopMetadataAsync(maps);
     }
 
     private void OpenMapMenu(
         IPlayer player,
         IReadOnlyList<MapInfo> maps,
         IReadOnlyDictionary<string, WorkshopMapMetadata>? metadata = null,
+        string? prefix = null,
         Guid? ballotId = null,
         IReadOnlyDictionary<string, int>? voteCounts = null,
         int totalVotes = 0,
@@ -237,13 +243,18 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
 
         var isBallot = ballotId.HasValue;
         var localizer = Core.Translation.GetPlayerLocalizer(player);
-        var builder = menus.CreateMenu(localizer[isBallot ? "rtv.vote.title" : "rtv.reserve.title"])
+        var layout = isBallot ? MenuLayout.MapVote
+            : prefix is not null ? MenuLayout.MapPrefixPicker : MenuLayout.MapPicker;
+        var title = prefix is not null
+            ? localizer["rtv.reserve.matches", prefix, maps.Count]
+            : localizer[isBallot ? "rtv.vote.title" : "rtv.reserve.title"];
+        var builder = menus.CreateMenu(title)
             .Id(isBallot ? $"rtv.vote.{ballotId:N}.{player.PlayerID}" : $"rtv.reserve.{player.PlayerID}.{Guid.NewGuid():N}")
-            .Layout(isBallot ? MenuLayout.MapVote : MenuLayout.MapPicker)
+            .Layout(layout)
             .Comment(isBallot
                 ? BallotHudText.FormatCountdown(remainingSeconds)
                 : localizer["rtv.reserve.help"])
-            .PageSize(isBallot ? 5 : 4)
+            .PageSize(layout == MenuLayout.MapPicker ? 4 : 5)
             .ShowBack(false)
             .ShowClose()
             .CloseOnSelect();
@@ -266,7 +277,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         {
             var selectedMap = map;
             var details = metadata?.GetValueOrDefault(map.Value);
-            var comment = isBallot ? null : localizer["rtv.map_details",
+            var comment = layout != MenuLayout.MapPicker ? null : localizer["rtv.map_details",
                 string.IsNullOrWhiteSpace(details?.Author) ? localizer["rtv.map_author_unknown"] : details.Author,
                 details?.Title ?? selectedMap.Name];
             var appearance = new MapMenuOptionAppearance(selectedMap.CkzNubTier, selectedMap.CkzProTier,
@@ -695,14 +706,6 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         return map.Kind == MapKind.Workshop
             ? map.Value.Equals(currentWorkshopId, StringComparison.OrdinalIgnoreCase)
             : map.Value.Equals(currentMapName, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static MapInfo? FindRequestedMap(IReadOnlyList<MapInfo> maps, string requestedName)
-    {
-        return maps.FirstOrDefault(map =>
-            map.Name.Equals(requestedName, StringComparison.OrdinalIgnoreCase)
-            || map.Id.Equals(requestedName, StringComparison.OrdinalIgnoreCase)
-            || map.Value.Equals(requestedName, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool TryGetPlayer(ICommandContext context, out IPlayer player)
