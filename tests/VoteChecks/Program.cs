@@ -63,6 +63,27 @@ CheckWinners(removal, ["a", "b"], "Disconnect removes an already submitted vote 
 
 var next = new MapBallot([1], maps);
 Check(next.Id != solo.Id && next.VoteCount == 0 && next.CanVote(1), "Each session has a fresh ID and independent selections");
+Check(next.GetVoteCount("a") == 0 && next.GetVotePercent("a") == 0, "An empty ballot reports zero votes and zero percent");
+Check(next.GetVoteCount("unknown") == 0 && next.GetVotePercent("unknown") == 0, "Unknown maps have no tally");
+
+var tally = new MapBallot([1, 2, 3, 4, 5], maps);
+tally.TryVote(1, "a");
+tally.TryVote(2, "a");
+tally.TryVote(3, "b");
+Check(tally.GetVoteCount("a") == 2 && tally.GetVotePercent("a") == 67, "Two of three cast votes round to 67 percent");
+Check(tally.GetVoteCount("A") == 2 && tally.GetVotePercent("B") == 33, "Live tallies ignore map ID case and use cast votes as the denominator");
+tally.RemovePlayer(1);
+Check(tally.GetVoteCount("a") == 1 && tally.GetVotePercent("a") == 50 && tally.GetVotePercent("b") == 50, "Removing a vote recalculates the live percentages");
+tally.RemovePlayer(2);
+tally.RemovePlayer(3);
+Check(tally.VoteCount == 0 && tally.GetVotePercent("a") == 0, "Clearing all votes resets percentages to zero");
+
+var now = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+Check(BallotHudText.RemainingSeconds(now.AddSeconds(58), now) == 58, "Countdown uses the full remaining seconds");
+Check(BallotHudText.RemainingSeconds(now.AddMilliseconds(200), now) == 1, "Partial seconds round up so the clock does not drop early");
+Check(BallotHudText.RemainingSeconds(now, now) == 0 && BallotHudText.RemainingSeconds(now.AddSeconds(-3), now) == 0, "Expired ballots clamp at zero");
+Check(BallotHudText.FormatCountdown(58) == "0:58", "Countdown formats minutes and two-digit seconds");
+Check(BallotHudText.FormatCountdown(120) == "2:00" && BallotHudText.FormatCountdown(-4) == "0:00", "Clock covers maximum duration and negatives");
 
 Console.WriteLine($"Passed {checks} map vote checks.");
 

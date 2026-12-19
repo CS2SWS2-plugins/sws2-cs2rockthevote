@@ -22,7 +22,7 @@
   "rtv.map_change_failed": "地图切换失败：{0}。",
   "rtv.reserve.help": "点击地图即可预定。预定后，玩家使用 !rtv 同意换图。",
   "rtv.map_changes_paused": "管理员已暂停换图，请等待恢复后重新投票。",
-  "rtv.vote.title": "投票选择下一张地图",
+  "rtv.vote.title": "选择下一张地图",
   "rtv.vote.help": "每人选择一张地图。全部选完立即换图，最高票并列时随机选择；关闭后可用 !rtv 重新打开。",
   "rtv.vote.request": "{0}发起换图投票（{1}/{2}）。",
   "rtv.vote.started": "选图投票已开始，请在{0}秒内选择地图；全部选完立即换图，最高票并列时随机选择。",

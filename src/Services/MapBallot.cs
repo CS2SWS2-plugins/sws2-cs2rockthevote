@@ -16,6 +16,22 @@ internal sealed class MapBallot(IEnumerable<int> players, IEnumerable<MapInfo> m
     public bool IsComplete => VoteCount == PlayerCount;
     public bool CanVote(int playerId) => _players.Contains(playerId) && !_votes.ContainsKey(playerId);
 
+    /// <summary>Votes currently assigned to one map; unknown maps have no votes.</summary>
+    public int GetVoteCount(string mapId)
+    {
+        if (!_maps.ContainsKey(mapId)) return 0;
+        return _votes.Values.Count(id => id.Equals(mapId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Whole-number share of votes cast, or zero before anyone votes.</summary>
+    public int GetVotePercent(string mapId)
+    {
+        var total = VoteCount;
+        return total == 0
+            ? 0
+            : (int)Math.Round(GetVoteCount(mapId) * 100.0 / total, MidpointRounding.AwayFromZero);
+    }
+
     public bool TryVote(int playerId, string mapId)
     {
         if (!CanVote(playerId) || !_maps.ContainsKey(mapId)) return false;

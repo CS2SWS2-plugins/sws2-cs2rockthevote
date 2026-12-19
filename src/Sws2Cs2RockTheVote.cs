@@ -30,7 +30,9 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
     private IMapManagerService? _mapManager;
     private MapInfo? _reservedMap;
     private MapBallot? _ballot;
+    private DateTimeOffset _ballotDeadline;
     private CancellationTokenSource? _ballotTimer;
+    private CancellationTokenSource? _ballotTicker;
     private bool _changePending;
     private bool _loaded;
 
@@ -219,7 +221,11 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         IPlayer player,
         IReadOnlyList<MapInfo> maps,
         IReadOnlyDictionary<string, WorkshopMapMetadata> metadata,
-        Guid? ballotId = null)
+        Guid? ballotId = null,
+        IReadOnlyDictionary<string, int>? voteCounts = null,
+        int totalVotes = 0,
+        int remainingSeconds = 0,
+        bool replace = false)
     {
         var menus = _menus;
         if (menus is not { IsAvailable: true })
@@ -228,12 +234,15 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             return;
         }
 
+        var isBallot = ballotId.HasValue;
         var localizer = Core.Translation.GetPlayerLocalizer(player);
-        var builder = menus.CreateMenu(localizer[ballotId.HasValue ? "rtv.vote.title" : "rtv.reserve.title"])
-            .Id(ballotId.HasValue ? $"rtv.vote.{ballotId:N}.{player.PlayerID}" : $"rtv.reserve.{player.PlayerID}.{Guid.NewGuid():N}")
-            .Layout(MenuLayout.MapPicker)
-            .Comment(localizer[ballotId.HasValue ? "rtv.vote.help" : "rtv.reserve.help"])
-            .PageSize(4)
+        var builder = menus.CreateMenu(localizer[isBallot ? "rtv.vote.title" : "rtv.reserve.title"])
+            .Id(isBallot ? $"rtv.vote.{ballotId:N}.{player.PlayerID}" : $"rtv.reserve.{player.PlayerID}.{Guid.NewGuid():N}")
+            .Layout(isBallot ? MenuLayout.MapVote : MenuLayout.MapPicker)
+            .Comment(isBallot
+                ? BallotHudText.FormatCountdown(remainingSeconds)
+                : localizer["rtv.reserve.help"])
+            .PageSize(isBallot ? 5 : 4)
             .ShowBack(false)
             .ShowClose()
             .CloseOnSelect();
@@ -245,25 +254,43 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             var author = string.IsNullOrWhiteSpace(details?.Author)
                 ? localizer["rtv.map_author_unknown"]
                 : details.Author;
-            builder.AddOption(option => option
-                .Id($"map-{selectedMap.Id}")
-                .Text(selectedMap.Name)
-                .Comment(localizer["rtv.map_details", author, details?.Title ?? selectedMap.Name])
-                .Image(details?.ImageUrl)
-                .Tag(new MapMenuOptionAppearance(selectedMap.CkzNubTier, selectedMap.CkzProTier,
-                    selectedMap.VnlNubTier, selectedMap.VnlProTier, selectedMap.Id))
-                .OnSelected(context =>
-                {
-                    if (ballotId is { } id) CastMapVote(context.Player, selectedMap, id);
-                    else ReserveMap(context.Player, selectedMap);
-                }));
+            var appearance = new MapMenuOptionAppearance(selectedMap.CkzNubTier, selectedMap.CkzProTier,
+                selectedMap.VnlNubTier, selectedMap.VnlProTier, selectedMap.Id);
+            if (isBallot)
+            {
+                var voteCount = voteCounts is not null && voteCounts.TryGetValue(selectedMap.Id, out var count) ? count : 0;
+                var percent = totalVotes > 0
+                    ? (int)Math.Round(voteCount * 100.0 / totalVotes, MidpointRounding.AwayFromZero)
+                    : 0;
+                appearance = appearance with { VoteCount = voteCount, VotePercent = percent };
+            }
+            builder.AddOption(option =>
+            {
+                option
+                    .Id($"map-{selectedMap.Id}")
+                    .Text(selectedMap.Name)
+                    .Comment(isBallot
+                        ? (string.IsNullOrWhiteSpace(details?.Author) ? string.Empty : details.Author)
+                        : localizer["rtv.map_details", author, details?.Title ?? selectedMap.Name])
+                    .Image(details?.ImageUrl)
+                    .Tag(appearance)
+                    .OnSelected(context =>
+                    {
+                        if (ballotId is { } id) CastMapVote(context.Player, selectedMap, id);
+                        else ReserveMap(context.Player, selectedMap);
+                    });
+            });
         }
 
-        var result = menus.Open(player, builder.Build());
+        var definition = builder.Build();
+        var result = replace ? menus.ReplaceCurrent(player, definition) : menus.Open(player, definition);
         if (result != MenuOpenResult.Opened)
         {
             Core.Logger.LogDebug("[sws2-cs2rockthevote] Could not open map menu for player {PlayerId}: {Result}", player.PlayerID, result);
-            Reply(player, "rtv.menu_open_failed");
+            if (!replace)
+            {
+                Reply(player, "rtv.menu_open_failed");
+            }
         }
     }
 
@@ -435,33 +462,63 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
     {
         var ballot = new MapBallot(players.Select(player => player.PlayerID), maps);
         var duration = Math.Clamp(_settings.MapVoteDurationSeconds, 5, 120);
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(duration);
         lock (_sync)
         {
             _ballot = ballot;
             _changePending = false;
             _rtvVotes.Clear();
+            _ballotDeadline = deadline;
             _ballotTimer = Core.Scheduler.DelayBySeconds(duration, () => FinishMapVote(ballot.Id, timedOut: true));
+            _ballotTicker = Core.Scheduler.DelayAndRepeatBySeconds(1f, 1f, () => RefreshBallotMenus(ballot.Id));
         }
         Broadcast("rtv.vote.started", duration);
         foreach (var player in players) OpenBallotMenu(player, ballot);
         _ = WarmWorkshopMetadataAsync(maps);
     }
 
-    private void OpenBallotMenu(IPlayer player, MapBallot ballot)
+    private void OpenBallotMenu(IPlayer player, MapBallot ballot, bool replace = false)
     {
+        MapInfo[] maps;
+        Dictionary<string, int> counts;
+        int totalVotes;
+        int remainingSeconds;
         lock (_sync)
         {
             if (_ballot?.Id != ballot.Id) return;
             if (!ballot.CanVote(player.PlayerID))
             {
-                Reply(player, "rtv.vote.cannot_vote");
+                if (!replace) Reply(player, "rtv.vote.cannot_vote");
                 return;
             }
+            maps = ballot.Maps.ToArray();
+            counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var map in maps) counts[map.Id] = ballot.GetVoteCount(map.Id);
+            totalVotes = ballot.VoteCount;
+            remainingSeconds = BallotHudText.RemainingSeconds(_ballotDeadline, DateTimeOffset.UtcNow);
         }
-        var maps = ballot.Maps.ToArray();
         var metadata = _metadataProvider?.GetCached(maps)
             ?? new Dictionary<string, WorkshopMapMetadata>(StringComparer.Ordinal);
-        OpenMapMenu(player, maps, metadata, ballot.Id);
+        OpenMapMenu(player, maps, metadata, ballot.Id, counts, totalVotes, remainingSeconds, replace);
+    }
+
+    private void RefreshBallotMenus(Guid ballotId, int? skipPlayerId = null)
+    {
+        var menus = _menus;
+        if (!_loaded || menus is not { IsAvailable: true }) return;
+        MapBallot? ballot;
+        lock (_sync)
+        {
+            if (_ballot?.Id != ballotId) return;
+            ballot = _ballot;
+        }
+        var prefix = $"rtv.vote.{ballotId:N}.";
+        foreach (var player in GetEligiblePlayers())
+        {
+            if (player.PlayerID == skipPlayerId) continue;
+            if (menus.GetCurrentMenu(player)?.Id.StartsWith(prefix, StringComparison.Ordinal) != true) continue;
+            OpenBallotMenu(player, ballot, replace: true);
+        }
     }
 
     private void CastMapVote(IPlayer player, MapInfo map, Guid ballotId)
@@ -482,6 +539,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             players = ballot.PlayerCount;
         }
         Broadcast("rtv.vote.selected", player.Name, map.Name, votes, players);
+        if (votes < players) RefreshBallotMenus(ballotId, player.PlayerID);
         FinishMapVote(ballotId);
     }
 
@@ -493,9 +551,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             if (_ballot is not { } ballot || ballot.Id != ballotId || (!timedOut && !ballot.IsComplete)) return;
             winner = ballot.SelectWinner(Random.Shared);
             _ballot = null;
-            _ballotTimer?.Cancel();
-            _ballotTimer?.Dispose();
-            _ballotTimer = null;
+            StopBallotTimersLocked();
             _rtvVotes.Clear();
             _changePending = winner is not null;
         }
@@ -507,6 +563,17 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         }
         Broadcast("rtv.vote.result", winner.Name);
         ScheduleMapChange(winner, 0);
+    }
+
+    private void StopBallotTimersLocked()
+    {
+        _ballotTimer?.Cancel();
+        _ballotTimer?.Dispose();
+        _ballotTimer = null;
+        _ballotTicker?.Cancel();
+        _ballotTicker?.Dispose();
+        _ballotTicker = null;
+        _ballotDeadline = default;
     }
 
     private void CloseBallotMenus(Guid ballotId)
@@ -533,9 +600,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         {
             ballotId = _ballot?.Id;
             _ballot = null;
-            _ballotTimer?.Cancel();
-            _ballotTimer?.Dispose();
-            _ballotTimer = null;
+            StopBallotTimersLocked();
             _changePending = false;
             _rtvVotes.Clear();
         }
@@ -569,13 +634,21 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
     private void OnClientDisconnected(IOnClientDisconnectedEvent @event)
     {
         Guid? ballotId;
+        var disconnectedPlayerId = @event.PlayerId;
         lock (_sync)
         {
-            _rtvVotes.Remove(@event.PlayerId);
-            _ballot?.RemovePlayer(@event.PlayerId);
+            _rtvVotes.Remove(disconnectedPlayerId);
+            _ballot?.RemovePlayer(disconnectedPlayerId);
             ballotId = _ballot?.Id;
         }
-        if (ballotId is { } id) Core.Scheduler.NextTick(() => FinishMapVote(id));
+        if (ballotId is { } id)
+        {
+            Core.Scheduler.NextTick(() =>
+            {
+                RefreshBallotMenus(id, disconnectedPlayerId);
+                FinishMapVote(id);
+            });
+        }
     }
 
     private void OnMapUnload(IOnMapUnloadEvent @event)
