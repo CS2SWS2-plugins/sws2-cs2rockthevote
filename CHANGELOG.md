@@ -6,7 +6,7 @@
 
 - Use menus' dedicated `MapVote` card for unreserved RTV ballots: five maps per page, packaged thumbnails, CKZ NUB and VNL NUB tier pills, live vote totals and percentages, and a `m:ss` countdown. `!yd` reservations keep the MapPicker layout.
 - Refresh every open ballot panel once per second and immediately after each vote or disconnect; the player who submitted closes their own panel as before. Percentages use cast votes as the denominator and round to whole numbers.
-- Keep mouse click voting and add W/S to move the highlighted row plus holding E for 0.8 seconds to confirm it; releasing early cancels. Existing quorum, one-vote-per-player, early finish, timeout and tie rules are unchanged.
+- Hold E to enable mouse voting. Confirm each choice privately and show live totals only to voters who have yet to vote. Keep current map competes under the same tie and timeout rules. If it wins, leave the map and time limit unchanged.
 - After RTV reaches quorum with no reserved map, open the ballot HUD for all connected human players instead of choosing by catalog order.
 - Count one selection per player; choose the highest vote total and randomly resolve ties among leaders. Request the winning map immediately when all players finish.
 - Add an optional 30-second ballot deadline, reopening with `!rtv`, disconnect handling, stale ballot rejection and cleanup on map unload, disable or administrator cancel/pause.

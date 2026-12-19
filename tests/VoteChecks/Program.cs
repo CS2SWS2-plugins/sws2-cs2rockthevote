@@ -19,7 +19,7 @@ Check(MapSearch.PartialMatches(catalog, "kz_missing").Length == 0, "No unrelated
 var solo = new MapBallot([1], maps);
 Check(!solo.IsComplete && solo.SelectWinner(new Random(1)) is null, "No automatic map before a choice");
 Check(solo.TryVote(1, "b") && solo.IsComplete, "One player's choice completes immediately");
-Check(solo.SelectWinner(new Random(1))?.Id == "b", "Solo selection wins regardless of catalog order");
+Check(solo.SelectWinner(new Random(1))?.Map?.Id == "b", "Solo selection wins regardless of catalog order");
 
 var pair = new MapBallot([1, 2], maps);
 Check(pair.TryVote(1, "a") && !pair.IsComplete, "Two players must both select before early completion");
@@ -45,11 +45,11 @@ CheckWinners(majority, ["b"], "Two votes beat one, including case-insensitive ma
 var partial = new MapBallot([1, 2, 3], maps);
 Check(partial.SelectWinner(new Random(1)) is null, "No submitted ballots means no winner on timeout");
 partial.TryVote(1, "c");
-Check(!partial.IsComplete && partial.SelectWinner(new Random(1))?.Id == "c", "Timeout can resolve submitted votes without waiting for abstentions");
+Check(!partial.IsComplete && partial.SelectWinner(new Random(1))?.Map?.Id == "c", "Timeout can resolve submitted votes without waiting for abstentions");
 partial.RemovePlayer(2);
 Check(!partial.IsComplete, "One remaining abstention still keeps ballot open");
 partial.RemovePlayer(3);
-Check(partial.IsComplete && partial.SelectWinner(new Random(1))?.Id == "c", "Disconnecting abstainers can complete ballot");
+Check(partial.IsComplete && partial.SelectWinner(new Random(1))?.Map?.Id == "c", "Disconnecting abstainers can complete ballot");
 partial.RemovePlayer(1);
 Check(partial.IsComplete && partial.VoteCount == 0 && partial.SelectWinner(new Random(1)) is null, "All disconnecting clears votes and leaves no winner");
 Check(!partial.TryVote(1, "a"), "Disconnected player's reused slot cannot join old ballot");
@@ -78,6 +78,23 @@ tally.RemovePlayer(2);
 tally.RemovePlayer(3);
 Check(tally.VoteCount == 0 && tally.GetVotePercent("a") == 0, "Clearing all votes resets percentages to zero");
 
+var keep = new MapBallot([1, 2, 3], maps);
+Check(keep.TryVote(1, null) && !keep.CanVote(1) && !keep.TryVote(1, "a"), "Keep is a final vote");
+Check(keep.TryVote(2, "b") && !keep.TryVote(2, null), "A map vote cannot be changed to keep");
+Check(keep.TryVote(3, null) && keep.IsComplete, "Keep participates in early completion");
+Check(keep.GetVoteCount(null) == 2 && keep.GetVotePercent(null) == 67 && keep.GetVotePercent("b") == 33,
+    "Keep and maps use the same denominator");
+Check(keep.SelectWinner(new Random(1)) is { Map: null }, "Keep wins without a map change");
+keep.RemovePlayer(1);
+var randomTie = new Random(12345);
+var outcomes = Enumerable.Range(0, 100).Select(_ => keep.SelectWinner(randomTie)).ToHashSet();
+Check(outcomes.SetEquals([new BallotChoice(null), new BallotChoice(maps[1])]), "Tied keep and map after disconnect can both win");
+keep.RemovePlayer(3);
+Check(keep.GetVoteCount(null) == 0 && keep.SelectWinner(randomTie)?.Map?.Id == "b", "Removing keep votes can restore a map winner");
+var timedKeep = new MapBallot([1, 2], maps);
+Check(timedKeep.TryVote(1, null) && !timedKeep.IsComplete && timedKeep.SelectWinner(randomTie) is { Map: null },
+    "A keep-only timeout differs from no submitted votes");
+
 var now = new DateTimeOffset(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
 Check(BallotHudText.RemainingSeconds(now.AddSeconds(58), now) == 58, "Countdown uses the full remaining seconds");
 Check(BallotHudText.RemainingSeconds(now.AddMilliseconds(200), now) == 1, "Partial seconds round up so the clock does not drop early");
@@ -97,6 +114,6 @@ void CheckWinners(MapBallot ballot, string[] expected, string message)
 {
     // A fixed seed makes the check repeatable while exercising random tie resolution.
     var random = new Random(12345);
-    var winners = Enumerable.Range(0, 200).Select(_ => ballot.SelectWinner(random)!.Id).ToHashSet();
+    var winners = Enumerable.Range(0, 200).Select(_ => ballot.SelectWinner(random)?.Map?.Id).ToHashSet();
     Check(winners.SetEquals(expected), message);
 }
