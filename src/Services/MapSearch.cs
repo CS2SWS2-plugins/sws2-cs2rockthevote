@@ -12,6 +12,6 @@ internal static class MapSearch
             || map.Value.Equals(requestedName, StringComparison.OrdinalIgnoreCase));
     }
 
-    internal static MapInfo[] NamePrefixMatches(IEnumerable<MapInfo> maps, string prefix) =>
-        maps.Where(map => map.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+    internal static MapInfo[] NameMatches(IEnumerable<MapInfo> maps, string query) =>
+        maps.Where(map => map.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
 }

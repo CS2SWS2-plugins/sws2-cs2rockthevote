@@ -2,7 +2,8 @@
 
 ## [Unreleased]
 
-- Show `!yd` name-prefix results on the left with five maps per page. Hold E and click to reserve. Exact names and IDs still reserve directly.
+- Clear reservations, votes and open pickers on a forced `!map` change. Ignore delayed clicks from preempted pickers.
+- Match any part of a map name with `!yd` and show five results per page on the left. For example, `!yd tt` finds `kz_grotto`. Hold E and click to reserve. Exact names and IDs still reserve directly.
 
 ### Unreserved map voting
 

@@ -10,6 +10,20 @@ var maps = new[]
 };
 var checks = 0;
 
+var reservation = new MapReservation();
+var pickerVersion = reservation.Version;
+Check(reservation.TryReserve(maps[0], pickerVersion) && reservation.Current == maps[0], "Active picker reserves a map");
+reservation.Clear();
+Check(reservation.Current is null && !reservation.TryReserve(maps[1], pickerVersion),
+    "Forced change clears the reservation and rejects an old picker");
+Check(reservation.TryReserve(maps[2]) && !reservation.TryReserve(maps[1], pickerVersion)
+    && reservation.Current == maps[2], "An old picker cannot overwrite a fresh direct reservation");
+Check(reservation.TryReserve(maps[1], reservation.Version), "Fresh picker works after a cancelled forced change");
+var emptyPicker = new MapReservation();
+var emptyVersion = emptyPicker.Version;
+emptyPicker.Clear();
+Check(!emptyPicker.TryReserve(maps[0], emptyVersion), "Even a picker with no prior reservation is invalidated");
+
 var beach = new MapInfo("workshop:3771237485", "kz_asteroid_beach", MapKind.Workshop, "3771237485");
 var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc" }
     .Select(name => new MapInfo(name, name, MapKind.Local, name))
@@ -17,13 +31,21 @@ var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc" }
     .Append(new MapInfo("kz_a_id", "kz_blue", MapKind.Local, "kz_blue"))
     .Append(new MapInfo("other", "old_kz_azure", MapKind.Local, "old_kz_azure"))
     .ToArray();
-Check(MapSearch.NamePrefixMatches(catalog, "kz_a").SequenceEqual(catalog.Take(6)),
-    "Prefix results keep catalog order across pages and exclude interior and ID-only matches");
-Check(MapSearch.ExactMatch(catalog, "KZ_AST") is null && MapSearch.NamePrefixMatches(catalog, "KZ_AST").Single() == beach,
+Check(MapSearch.NameMatches(catalog, "kz_a").SequenceEqual(catalog.Take(6).Append(catalog[7])),
+    "Partial names keep catalog order across pages and exclude ID-only matches");
+Check(MapSearch.ExactMatch(catalog, "KZ_AST") is null && MapSearch.NameMatches(catalog, "KZ_AST").Single() == beach,
     "Even a unique case-insensitive prefix requires selection");
-Check(MapSearch.NamePrefixMatches(catalog, "zur").Length == 0, "Interior name fragments do not match");
-Check(MapSearch.NamePrefixMatches(catalog, "37712").Length == 0, "Partial Workshop values do not match");
-Check(MapSearch.NamePrefixMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
+Check(MapSearch.NameMatches(catalog, "zur").SequenceEqual([catalog[0], catalog[7]]), "Interior fragments match");
+Check(MapSearch.NameMatches(catalog, "BEACH").Single() == beach, "Suffixes match regardless of case");
+var grotto = new MapInfo("map:kz_grotto", "kz_grotto", MapKind.Local, "kz_grotto");
+var tt = MapSearch.NameMatches([grotto, new MapInfo("map:tt", "kz_beta", MapKind.Local, "tt_beta"),
+    new MapInfo("workshop:23", "kz_liTTle", MapKind.Workshop, "23")], "tt");
+Check(tt.Select(map => map.Name).SequenceEqual(["kz_grotto", "kz_liTTle"]),
+    "!yd tt finds all matching display names and ignores partial IDs and file names");
+Check(reservation.TryReserve(tt[0], reservation.Version) && reservation.Current == grotto,
+    "Clicking the first !yd tt result reserves kz_grotto");
+Check(MapSearch.NameMatches(catalog, "37712").Length == 0, "Partial Workshop values do not match");
+Check(MapSearch.NameMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
 Check(MapSearch.ExactMatch(catalog, "KZ_ASTEROID_BEACH") == beach
     && MapSearch.ExactMatch(catalog, beach.Id) == beach && MapSearch.ExactMatch(catalog, beach.Value) == beach,
     "Full names, stable IDs and Workshop values still reserve directly");
