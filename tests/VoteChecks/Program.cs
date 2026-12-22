@@ -33,7 +33,7 @@ var catalog = new[] { "kz_azure", "KZ_Atlas", "kz_amber", "kz_ash", "kz_arc" }
     .ToArray();
 Check(MapSearch.NameMatches(catalog, "kz_a").SequenceEqual(catalog.Take(6).Append(catalog[7])),
     "Partial names keep catalog order across pages and exclude ID-only matches");
-Check(MapSearch.ExactMatch(catalog, "KZ_AST") is null && MapSearch.NameMatches(catalog, "KZ_AST").Single() == beach,
+Check(MapSearch.NameMatches(catalog, "KZ_AST").Single() == beach,
     "Even a unique case-insensitive prefix requires selection");
 Check(MapSearch.NameMatches(catalog, "zur").SequenceEqual([catalog[0], catalog[7]]), "Interior fragments match");
 Check(MapSearch.NameMatches(catalog, "BEACH").Single() == beach, "Suffixes match regardless of case");
@@ -46,9 +46,9 @@ Check(reservation.TryReserve(tt[0], reservation.Version) && reservation.Current 
     "Clicking the first !yd tt result reserves kz_grotto");
 Check(MapSearch.NameMatches(catalog, "37712").Length == 0, "Partial Workshop values do not match");
 Check(MapSearch.NameMatches(catalog, "kz_missing").Length == 0, "No unrelated maps");
-Check(MapSearch.ExactMatch(catalog, "KZ_ASTEROID_BEACH") == beach
-    && MapSearch.ExactMatch(catalog, beach.Id) == beach && MapSearch.ExactMatch(catalog, beach.Value) == beach,
-    "Full names, stable IDs and Workshop values still reserve directly");
+Check(MapSearch.NameMatches(catalog, "KZ_ASTEROID_BEACH").Single() == beach
+    && MapSearch.NameMatches(catalog, beach.Id).Single() == beach && MapSearch.NameMatches(catalog, beach.Value).Single() == beach,
+    "Full names, stable IDs and Workshop values resolve to the same choice");
 
 var solo = new MapBallot([1], maps);
 Check(!solo.IsComplete && solo.SelectWinner(new Random(1)) is null, "No automatic map before a choice");
@@ -106,7 +106,12 @@ tally.TryVote(2, "a");
 tally.TryVote(3, "b");
 Check(tally.GetVoteCount("a") == 2 && tally.GetVotePercent("a") == 67, "Two of three cast votes round to 67 percent");
 Check(tally.GetVoteCount("A") == 2 && tally.GetVotePercent("B") == 33, "Live tallies ignore map ID case and use cast votes as the denominator");
+var originalCounts = tally.Counts;
+Check(ReferenceEquals(originalCounts, tally.Counts) && originalCounts is IDictionary<string, int> { IsReadOnly: true },
+    "All viewers see the same read-only totals between votes");
 tally.RemovePlayer(1);
+Check(originalCounts["a"] == 2 && tally.Counts["a"] == 1,
+    "A disconnect changes the new tally without mutating a previous frame");
 Check(tally.GetVoteCount("a") == 1 && tally.GetVotePercent("a") == 50 && tally.GetVotePercent("b") == 50, "Removing a vote recalculates the live percentages");
 tally.RemovePlayer(2);
 tally.RemovePlayer(3);
@@ -118,6 +123,8 @@ Check(keep.TryVote(2, "b") && !keep.TryVote(2, null), "A map vote cannot be chan
 Check(keep.TryVote(3, null) && keep.IsComplete, "Keep participates in early completion");
 Check(keep.GetVoteCount(null) == 2 && keep.GetVotePercent(null) == 67 && keep.GetVotePercent("b") == 33,
     "Keep and maps use the same denominator");
+Check(keep.Counts.Count == 1 && keep.Counts["b"] == 1,
+    "Keep votes do not create a map option");
 Check(keep.SelectWinner(new Random(1)) is { Map: null }, "Keep wins without a map change");
 keep.RemovePlayer(1);
 var randomTie = new Random(12345);
