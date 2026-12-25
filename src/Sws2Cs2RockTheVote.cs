@@ -71,7 +71,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             OnYdCommand,
             registerRaw: true,
             permission: "",
-            helpText: "Choose a map by full or partial name or Workshop ID");
+            helpText: "Reserve a configured map by name or ID");
 
         Core.Event.OnClientDisconnected += OnClientDisconnected;
         Core.Event.OnMapUnload += OnMapUnload;
@@ -117,7 +117,6 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
     public override void Unload()
     {
         _loaded = false;
-        _mapSearches.Clear();
         Core.Command.UnregisterCommand(_rtvCommand);
         Core.Command.UnregisterCommand(_ydCommand);
         Core.Event.OnClientDisconnected -= OnClientDisconnected;
@@ -207,7 +206,6 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             return;
         }
 
-        _mapSearches.Remove(player.PlayerID);
         var maps = _mapManager.GetMaps();
         if (maps.Count == 0)
         {
@@ -228,16 +226,11 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         var menus = _menus;
         var version = _reservation.Version;
         _mapSearches.Open(Core, player, manager, menus, query,
-            () => _hudReady?.Invoke() == true,
+            _hudReady?.Invoke() == true,
             () => _loaded && manager == _mapManager && menus == _menus,
             _ => _settings.Enabled && _ballot is null && !_changePending &&
                 _reservation.Version == version && !manager.GetChangeState().IsForced,
-            (current, choice) =>
-            {
-                if (_reservation.Version != version) return;
-                if (manager.SelectMap(choice) is { } selected) ReserveMap(current, selected, version);
-                else current.SendChat(Core.Translation.GetPlayerLocalizer(current)["mapsearch.expired"]);
-            });
+            (current, choice) => ReserveMap(current, choice, version));
     }
 
     private void OpenMapMenu(
@@ -312,7 +305,7 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
                     .OnSelected(context =>
                     {
                         if (ballotId is { } id) CastMapVote(context.Player, map, id);
-                        else ReserveMap(context.Player, map, reservationVersion);
+                        else ReserveMap(context.Player, new MapChoice(map, true), reservationVersion);
                     });
             });
         }
@@ -329,19 +322,20 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
         }
     }
 
-    private bool ReserveMap(IPlayer player, MapInfo requestedMap, long? menuVersion = null)
+    private void ReserveMap(IPlayer player, MapChoice choice, long menuVersion)
     {
         if (!_settings.Enabled)
         {
             Reply(player, "rtv.disabled");
-            return false;
+            return;
         }
 
-        var map = _mapManager?.FindMap(requestedMap.Id);
+        if (_reservation.Version != menuVersion) return;
+        var map = _mapManager?.SelectMap(choice);
         if (map is null)
         {
-            Reply(player, "rtv.map_not_found", requestedMap.Name);
-            return false;
+            Reply(player, "rtv.map_not_found", choice.Map.Name);
+            return;
         }
 
         lock (_sync)
@@ -349,15 +343,14 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
             if (_changePending || _ballot is not null)
             {
                 Reply(player, "rtv.change_underway");
-                return false;
+                return;
             }
 
-            if (!_reservation.TryReserve(map, menuVersion)) return false;
+            if (!_reservation.TryReserve(map, menuVersion)) return;
             _rtvVotes.Clear();
         }
 
         Broadcast("rtv.reserved", player.Name, map.Name);
-        return true;
     }
 
     private void OnRtvCommand(ICommandContext context)
@@ -674,7 +667,6 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
     {
         Guid? ballotId;
         var disconnectedPlayerId = @event.PlayerId;
-        _mapSearches.Remove(disconnectedPlayerId);
         lock (_sync)
         {
             _rtvVotes.Remove(disconnectedPlayerId);
@@ -693,7 +685,6 @@ public partial class Sws2Cs2RockTheVote : BasePlugin
 
     private void OnMapUnload(IOnMapUnloadEvent @event)
     {
-        _mapSearches.Clear();
         ResetRtvVotes();
         lock (_sync) _reservation.Clear();
     }
