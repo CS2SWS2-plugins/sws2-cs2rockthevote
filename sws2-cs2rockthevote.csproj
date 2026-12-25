@@ -45,6 +45,11 @@
     </Content>
   </ItemGroup>
 
+  <ItemGroup>
+    <Compile Include="$([System.IO.Path]::GetDirectoryName('$(Sws2Cs2MapManagerContractsProject)'))/../shared/*.cs"
+             Link="Shared/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <Target Name="PrepareContracts">
     <MSBuild Projects="$(Sws2Cs2MenusContractsProject)" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
       <Output TaskParameter="TargetOutputs" ItemName="MenuContractsTargetPath" />
